@@ -1,12 +1,12 @@
 
-package in.hotelaries.menuassistant
+package `in`.hotelaries.menuassistant
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MenuAssistant() {
     var name by remember { mutableStateOf("") }
@@ -78,7 +79,9 @@ fun MenuAssistant() {
             Button(
                 onClick = {
                     if (name.isNotBlank() && price.isNotBlank()) {
-                        menuItems.add(MenuItem(name.trim(), price.trim()))
+                        menuItems.add(
+                            MenuItem(name.trim(), price.trim())
+                        )
                         name = ""
                         price = ""
                     }
@@ -105,7 +108,7 @@ fun MenuAssistant() {
             )
 
             LazyColumn {
-                itemsIndexed(filteredItems) { _, item ->
+                items(filteredItems) { item ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
