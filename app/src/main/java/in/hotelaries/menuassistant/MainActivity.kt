@@ -67,7 +67,7 @@ class MainActivity:ComponentActivity(){
        } else {
         val shared=entries["xl/sharedStrings.xml"]?.let { xml -> Regex("<si[ >].*?</si>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(xml).map { si -> Regex("<t[^>]*>(.*?)</t>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(si.value).joinToString("") { clean(it.groupValues[1]) } }.toList() }.orEmpty()
         val sheet=entries["xl/worksheets/sheet1.xml"] ?: throw Exception("Excel sheet missing")
-        Regex("<row[ >].*?</row>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(sheet).joinToString("\n") { row -> Regex("<c([^>]*)>(.*?)</c>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(row.value).joinToString("\t") { cell -> val attrs=cell.groupValues[1]; val value=Regex("<v>(.*?)</v>",setOf(RegexOption.DOT_MATCHES_ALL)).find(cell.groupValues[2])?.groupValues?.get(1).orEmpty(); if(attrs.contains("t=\\"s\\"")) shared.getOrNull(value.toIntOrNull() ?: -1).orEmpty() else if(attrs.contains("t=\\"inlineStr\\"")) clean(cell.groupValues[2]) else value } }
+        Regex("<row[ >].*?</row>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(sheet).joinToString("\n") { row -> Regex("<c([^>]*)>(.*?)</c>",setOf(RegexOption.DOT_MATCHES_ALL)).findAll(row.value).joinToString("\t") { cell -> val attrs=cell.groupValues[1]; val value=Regex("<v>(.*?)</v>",setOf(RegexOption.DOT_MATCHES_ALL)).find(cell.groupValues[2])?.groupValues?.get(1).orEmpty(); if(attrs.contains("t=" + '"' + "s" + '"')) shared.getOrNull(value.toIntOrNull() ?: -1).orEmpty() else if(attrs.contains("t=" + '"' + "inlineStr" + '"')) clean(cell.groupValues[2]) else value } }
        }
       }
       else -> throw Exception("PDF, XLSX, DOCX ya CSV file select karein")
