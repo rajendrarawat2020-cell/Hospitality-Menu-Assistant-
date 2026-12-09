@@ -1,5 +1,6 @@
 package `in`.hotelaries.menuassistant
 import android.content.Intent
+import android.icu.text.Transliterator
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.os.Bundle
@@ -36,7 +37,7 @@ class MainActivity:ComponentActivity(){
  private val speech=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){r->if(r.resultCode==RESULT_OK)r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let{voice?.invoke(it)}}
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
   MaterialTheme { Assistant(
-   speak={cb->voice=cb;try{speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE,"hi-IN");putExtra(RecognizerIntent.EXTRA_PROMPT,"Dish ka naam boliye")})}catch(e:Exception){cb("Voice service unavailable")}},
+   speak={cb->voice=cb;try{speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"en-IN");putExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED",true);putExtra("android.speech.extra.LANGUAGE_SWITCHING_ALLOWED",true);putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);putExtra(RecognizerIntent.EXTRA_PROMPT,"Speak in Hindi or English / Hindi ya English mein dish ka naam boliye")})}catch(e:Exception){cb("Voice service unavailable")}},
    read={u->try{com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(this);contentResolver.openInputStream(u)?.use{s->val d=com.tom_roush.pdfbox.pdmodel.PDDocument.load(s);try{com.tom_roush.pdfbox.text.PDFTextStripper().getText(d)}finally{d.close()}}.orEmpty()}catch(e:Exception){"PDF_ERROR: "+e.message}},
    pdf={u,t,lines->try{val d=PdfDocument();val p=d.startPage(PdfDocument.PageInfo.Builder(595,842,1).create());val paint=Paint().apply{textSize=18f;isFakeBoldText=true};p.canvas.drawText(t,36f,45f,paint);paint.textSize=12f;paint.isFakeBoldText=false;var y=80f;lines.take(34).forEach{p.canvas.drawText(it.take(85),36f,y,paint);y+=20f};d.finishPage(p);contentResolver.openOutputStream(u)?.use{d.writeTo(it)};d.close();"PDF saved"}catch(e:Exception){"PDF error: "+e.message}}
   ) }
@@ -71,7 +72,35 @@ private fun Assistant(speak:((String)->Unit)->Unit,read:(android.net.Uri)->Strin
  var n by remember{mutableStateOf("")};var p by remember{mutableStateOf("")};var c by remember{mutableStateOf("Uncategorized")}
  var newCat by remember{mutableStateOf("")};var newHotel by remember{mutableStateOf("")};var rename by remember{mutableStateOf(hotel)}
  var notice by remember{mutableStateOf("")}
- fun search(s:String){val term=s.trim();query=term;if(term.isBlank()){found=null;output="Pehle dish ka naam boliye ya type kijiye.";return};found=dishes.firstOrNull{it.name.equals(term,true)||it.name.contains(term,true)||term.contains(it.name,true)};if(found!=null){output=found!!.name+" ka price ₹"+found!!.price+" hai."}else{n=term;p="";c=if(cats.contains("Uncategorized"))"Uncategorized" else cats.firstOrNull()?:"Uncategorized";output="'"+term+"' menu mein nahi hai. Aap ise add kar sakte hain.";dialog="notFound"}}
+ fun search(s:String){
+  val term=s.trim()
+  query=term
+  if(term.isBlank()){found=null;output="Pehle dish ka naam boliye ya type kijiye.";return}
+  fun key(v:String):String{
+   val latin=runCatching{Transliterator.getInstance("Devanagari-Latin; Latin-ASCII").transliterate(v)}.getOrDefault(v)
+   return latin.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"),"")
+  }
+  fun distance(a:String,b:String):Int{
+   if(a.isEmpty())return b.length
+   if(b.isEmpty())return a.length
+   var prev=IntArray(b.length+1){it}
+   for(i in a.indices){val cur=IntArray(b.length+1);cur[0]=i+1;for(j in b.indices)cur[j+1]=minOf(cur[j]+1,prev[j+1]+1,prev[j]+if(a[i]==b[j])0 else 1);prev=cur}
+   return prev[b.length]
+  }
+  val spoken=key(term)
+  val match=dishes.map{dish->
+   val saved=key(dish.name)
+   val score=when{
+    saved==spoken->1.0
+    saved.contains(spoken)||spoken.contains(saved)->0.96
+    else->1.0-distance(saved,spoken).toDouble()/maxOf(saved.length,spoken.length,1)
+   }
+   dish to score
+  }.maxByOrNull{it.second}
+  found=match?.takeIf{it.second>=0.72}?.first
+  if(found!=null){output=found!!.name+" ka price ₹"+found!!.price+" hai."}
+  else{n=term;p="";c=if(cats.contains("Uncategorized"))"Uncategorized" else cats.firstOrNull()?:"Uncategorized";output="'"+term+"' menu mein nahi mila. Naam check karke price daal kar add kar sakte hain.";dialog="notFound"}
+ }
  fun switch(h:String){hotel=h;pref.edit().putString("selected_hotel",h).apply();dishes.clear();dishes.addAll(load(h));cats.clear();try{val a=JSONArray(pref.getString("cats_"+h,null)?: """["Breakfast","Main Course","Snacks","Beverages","Desserts","Uncategorized"]""");for(i in 0 until a.length())cats.add(a.getString(i))}catch(e:Exception){};changes.clear();try{val a=JSONArray(pref.getString("history_"+h,"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);changes.add(Change(o.optString("name"),o.optString("old"),o.optString("new"),o.optString("date")))}}catch(e:Exception){};found=null;page="Home / Dashboard";output="Selected: "+h}
  val importDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){val txt=read(u);if(txt.startsWith("PDF_ERROR:"))notice=txt else{var count=0;txt.lines().forEach{line->val m=Regex("^(.{2,}?)\\s+(?:₹|Rs\\.?\\s*)?([0-9]{1,6})$").find(line.trim());if(m!=null){val nm=m.groupValues[1].trim();if(nm.isNotBlank()&&dishes.none{it.name.equals(nm,true)}){dishes.add(Dish(nm,m.groupValues[2],"Uncategorized"));count++}}};save();notice=count.toString()+" items imported. Please review."};dialog="import"}}
  val exportDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){u->if(u!=null)output=pdf(u,hotel,dishes.map{it.category+" | "+it.name+" | Rs. "+it.price})}
