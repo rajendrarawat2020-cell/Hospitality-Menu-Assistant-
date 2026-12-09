@@ -1,4 +1,4 @@
-package \`in\`.hotelaries.menuassistant
+package `in`.hotelaries.menuassistant
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
