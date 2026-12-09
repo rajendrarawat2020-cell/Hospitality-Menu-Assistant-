@@ -603,27 +603,71 @@ fun MenuAssistant(
         )
     }
 
-    // ADD MENU ITEM DIALOG
+    // MANAGE MENU ITEMS DIALOG
 
-    if (addItemOpen) {
+    if (manageMenuOpen) {
         AlertDialog(
-            onDismissRequest = { addItemOpen = false },
-            title = { Text("Add Menu Item") },
+            onDismissRequest = {
+                manageMenuOpen = false
+            },
+            title = {
+                Text("Manage Menu Items")
+            },
             text = {
-                Column {
-                    OutlinedTextField(
-                        value = newItemName,
-                        onValueChange = { newItemName = it },
-                        label = { Text("Item Name") },
-                        singleLine = true
-                    )
+                if (menuItems.isEmpty()) {
+                    Text("Abhi koi menu item add nahi hai.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 400.dp)
+                    ) {
+                        items(menuItems.toList()) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        item.name,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text("₹${item.price}")
+                                }
 
-                    Spacer(Modifier.height(8.dp))
+                                TextButton(
+                                    onClick = {
+                                        menuItems.remove(item)
+                                        saveMenu()
 
-                    OutlinedTextField(
-                        value = newItemPrice,
-                        onValueChange = { newItemPrice = it },
-                        label = { Text("Price ₹") },
-                        singleLine = true
-                    )
+                                        if (selectedItem == item) {
+                                            selectedItem = null
+                                            resultText = "Item deleted."
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        "Delete",
+                                        color = Color.Red
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        manageMenuOpen = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+}
      
