@@ -1,18 +1,18 @@
-
-package `in`.hotelaries.menuassistant
-
+package \`in\`.hotelaries.menuassistant
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,651 +23,74 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-data class MenuEntry(
-    val name: String,
-    val price: String
-)
+data class Dish(val name:String,val price:String,val category:String)
+data class Change(val name:String,val old:String,val new:String,val date:String)
 
-class MainActivity : ComponentActivity() {
-
-    private var voiceCallback: ((String) -> Unit)? = null
-
-    private val speechLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) {
-                val spoken = result.data
-                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()
-
-                if (!spoken.isNullOrBlank()) {
-                    voiceCallback?.invoke(spoken)
-                }
-            }
-        }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        setContent {
-            MaterialTheme {
-                MenuAssistant(
-                    startVoice = { callback ->
-                        voiceCallback = callback
-
-                        try {
-                            val intent = Intent(
-                                RecognizerIntent.ACTION_RECOGNIZE_SPEECH
-                            ).apply {
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                )
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE,
-                                    "hi-IN"
-                                )
-                                putExtra(
-                                    RecognizerIntent.EXTRA_PROMPT,
-                                    "Dish ka naam boliye"
-                                )
-                            }
-
-                            speechLauncher.launch(intent)
-                        } catch (_: Exception) {
-                            callback("Voice service available nahi hai")
-                        }
-                    }
-                )
-            }
-        }
-    }
+class MainActivity:ComponentActivity(){
+ private var voice:((String)->Unit)?=null
+ private val speech=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){r->if(r.resultCode==RESULT_OK)r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let{voice?.invoke(it)}}
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{
+  MaterialTheme { Assistant(
+   speak={cb->voice=cb;try{speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE,"hi-IN");putExtra(RecognizerIntent.EXTRA_PROMPT,"Dish ka naam boliye")})}catch(e:Exception){cb("Voice service unavailable")}},
+   read={u->try{com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(this);contentResolver.openInputStream(u)?.use{s->val d=com.tom_roush.pdfbox.pdmodel.PDDocument.load(s);try{com.tom_roush.pdfbox.text.PDFTextStripper().getText(d)}finally{d.close()}}.orEmpty()}catch(e:Exception){"PDF_ERROR: "+e.message}},
+   pdf={u,t,lines->try{val d=PdfDocument();val p=d.startPage(PdfDocument.PageInfo.Builder(595,842,1).create());val paint=Paint().apply{textSize=18f;isFakeBoldText=true};p.canvas.drawText(t,36f,45f,paint);paint.textSize=12f;paint.isFakeBoldText=false;var y=80f;lines.take(34).forEach{p.canvas.drawText(it.take(85),36f,y,paint);y+=20f};d.finishPage(p);contentResolver.openOutputStream(u)?.use{d.writeTo(it)};d.close();"PDF saved"}catch(e:Exception){"PDF error: "+e.message}}
+  ) }
+ }}
 }
 
-private val darkGreen = Color(0xFF174D38)
-private val cream = Color(0xFFF7F4E9)
-private val gold = Color(0xFFC49A45)
+private val green=Color(0xFF174D38)
+private val ivory=Color(0xFFF7F4E9)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MenuAssistant(
-    startVoice: ((String) -> Unit) -> Unit
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    val prefs = remember {
-        context.getSharedPreferences("hotel_menu_data", 0)
-    }
-
-    val hotels = remember {
-        mutableStateListOf<String>().apply {
-            val saved = prefs.getString("hotels", null)
-
-            if (saved == null) {
-                add("Hotel Aries Pushkar")
-                add("Hotel Mayur Palace Pushkar")
-            } else {
-                val array = JSONArray(saved)
-                for (i in 0 until array.length()) {
-                    add(array.getString(i))
-                }
-            }
-        }
-    }
-
-    var selectedHotel by remember {
-        mutableStateOf(
-            prefs.getString("selected_hotel", "Hotel Aries Pushkar")
-                ?: "Hotel Aries Pushkar"
-        )
-    }
-
-    val menuItems = remember {
-        mutableStateListOf<MenuEntry>().apply {
-            val array = JSONArray(
-                prefs.getString("menu_$selectedHotel", "[]") ?: "[]"
-            )
-
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                add(
-                    MenuEntry(
-                        obj.optString("name"),
-                        obj.optString("price")
-                    )
-                )
-            }
-        }
-    }
-
-    var searchText by remember { mutableStateOf("") }
-    var resultText by remember {
-        mutableStateOf("Namaste! Dish ka naam boliye.")
-    }
-    var selectedItem by remember { mutableStateOf<MenuEntry?>(null) }
-
-    var menuOpen by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
-    var addItemOpen by remember { mutableStateOf(false) }
-    var manageMenuOpen by remember { mutableStateOf(false) }
-    var addHotelOpen by remember { mutableStateOf(false) }
-    var editHotelOpen by remember { mutableStateOf(false) }
-
-    var newItemName by remember { mutableStateOf("") }
-    var newItemPrice by remember { mutableStateOf("") }
-    var newHotelName by remember { mutableStateOf("") }
-    var editedHotelName by remember { mutableStateOf(selectedHotel) }
-
-    fun saveMenu() {
-        val array = JSONArray()
-
-        menuItems.forEach { item ->
-            val obj = JSONObject()
-            obj.put("name", item.name)
-            obj.put("price", item.price)
-            array.put(obj)
-        }
-
-        prefs.edit()
-            .putString("menu_$selectedHotel", array.toString())
-            .apply()
-    }
-
-    fun saveHotels() {
-        val array = JSONArray()
-        hotels.forEach { array.put(it) }
-
-        prefs.edit()
-            .putString("hotels", array.toString())
-            .apply()
-    }
-
-    fun loadHotelMenu(hotel: String) {
-        selectedHotel = hotel
-
-        prefs.edit()
-            .putString("selected_hotel", hotel)
-            .apply()
-
-        menuItems.clear()
-
-        val array = JSONArray(
-            prefs.getString("menu_$hotel", "[]") ?: "[]"
-        )
-
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            menuItems.add(
-                MenuEntry(
-                    obj.optString("name"),
-                    obj.optString("price")
-                )
-            )
-        }
-
-        selectedItem = null
-        searchText = ""
-        resultText = "Selected: $hotel"
-    }
-
-    fun findItem(query: String) {
-        searchText = query
-
-        val cleanedQuery = query.trim()
-
-        val found = menuItems.firstOrNull {
-            it.name.contains(cleanedQuery, ignoreCase = true) ||
-                cleanedQuery.contains(it.name, ignoreCase = true)
-        }
-
-        if (found != null) {
-            selectedItem = found
-            resultText = "${found.name} ka price ₹${found.price} hai."
-        } else {
-            selectedItem = null
-            resultText = "Menu mein '$cleanedQuery' nahi mila."
-        }
-    }
-
-    Scaffold(
-        containerColor = cream,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Hotel Aries Menu Assistant",
-                            color = darkGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-
-                        Text(
-                            selectedHotel,
-                            color = darkGreen,
-                            fontSize = 12.sp
-                        )
-                    }
-                },
-                actions = {
-                    Box {
-                        TextButton(
-                            onClick = { menuOpen = true }
-                        ) {
-                            Text(
-                                "⋮",
-                                fontSize = 28.sp,
-                                color = darkGreen
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                onClick = {
-                                    menuOpen = false
-                                    settingsOpen = true
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Add Menu Item") },
-                                onClick = {
-                                    menuOpen = false
-                                    addItemOpen = true
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = { Text("Manage Menu Items") },
-                                onClick = {
-                                    menuOpen = false
-                                    manageMenuOpen = true
-                                }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = cream
-                )
-            )
-        }
-    ) { padding ->
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-
-            Spacer(Modifier.height(18.dp))
-
-            Text(
-                "MENU PRICE",
-                color = darkGreen,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = selectedItem?.let { "₹${it.price}" } ?: "₹ --",
-                color = darkGreen,
-                fontSize = 50.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(145.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.White
-                ),
-                elevation = CardDefaults.cardElevation(3.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(108.dp)
-                            .background(
-                                Color(0xFFECE8D9),
-                                RoundedCornerShape(16.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("🍛", fontSize = 52.sp)
-                    }
-
-                    Spacer(Modifier.width(16.dp))
-
-                    Column {
-                        Text(
-                            selectedItem?.name ?: "Dish Name",
-                            color = darkGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp
-                        )
-
-                        Text(
-                            if (selectedItem == null)
-                                "Dish yahan dikhegi"
-                            else
-                                "Hotel Menu Item",
-                            color = Color.Gray,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                resultText,
-                color = darkGreen,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            Button(
-                onClick = {
-                    startVoice { spoken ->
-                        findItem(spoken)
-                    }
-                },
-                modifier = Modifier.size(112.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = darkGreen
-                )
-            ) {
-                Text("🎙", fontSize = 46.sp)
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                "Tap microphone and speak",
-                color = darkGreen,
-                fontSize = 14.sp
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Type dish name to search") },
-                singleLine = true
-            )
-
-            Button(
-                onClick = { findItem(searchText) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = darkGreen
-                )
-            ) {
-                Text("Search Price")
-            }
-        }
-    }
-
-    // SETTINGS DIALOG
-
-    if (settingsOpen) {
-        AlertDialog(
-            onDismissRequest = { settingsOpen = false },
-            title = { Text("Settings") },
-            text = {
-                Column {
-                    Text(
-                        "Hotel Management",
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            editedHotelName = selectedHotel
-                            settingsOpen = false
-                            editHotelOpen = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Edit Hotel Name")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            newHotelName = ""
-                            settingsOpen = false
-                            addHotelOpen = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Add Hotel")
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Text(
-                        "Switch Hotel",
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    hotels.forEach { hotel ->
-                        TextButton(
-                            onClick = {
-                                loadHotelMenu(hotel)
-                                settingsOpen = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                if (hotel == selectedHotel)
-                                    "✓ $hotel"
-                                else
-                                    hotel
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { settingsOpen = false }
-                ) {
-                    Text("Close")
-                }
-            }
-        )
-    }
-
-    // ADD HOTEL DIALOG
-
-    if (addHotelOpen) {
-        AlertDialog(
-            onDismissRequest = { addHotelOpen = false },
-            title = { Text("Add Hotel") },
-            text = {
-                OutlinedTextField(
-                    value = newHotelName,
-                    onValueChange = { newHotelName = it },
-                    label = { Text("Hotel Name") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val hotel = newHotelName.trim()
-
-                        if (hotel.isNotBlank() && !hotels.contains(hotel)) {
-                            hotels.add(hotel)
-                            saveHotels()
-                        }
-
-                        newHotelName = ""
-                        addHotelOpen = false
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { addHotelOpen = false }
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // EDIT HOTEL DIALOG
-
-    if (editHotelOpen) {
-        AlertDialog(
-            onDismissRequest = { editHotelOpen = false },
-            title = { Text("Edit Hotel Name") },
-            text = {
-                OutlinedTextField(
-                    value = editedHotelName,
-                    onValueChange = { editedHotelName = it },
-                    label = { Text("Hotel Name") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val oldName = selectedHotel
-                        val newName = editedHotelName.trim()
-
-                        if (newName.isNotBlank() && newName != oldName) {
-                            val index = hotels.indexOf(oldName)
-
-                            if (index >= 0 && !hotels.contains(newName)) {
-                                hotels[index] = newName
-
-                                val oldMenu = prefs.getString(
-                                    "menu_$oldName",
-                                    "[]"
-                                ) ?: "[]"
-
-                                prefs.edit()
-                                    .putString("menu_$newName", oldMenu)
-                                    .remove("menu_$oldName")
-                                    .putString("selected_hotel", newName)
-                                    .apply()
-
-                                selectedHotel = newName
-                                saveHotels()
-                            }
-                        }
-
-                        editHotelOpen = false
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { editHotelOpen = false }
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // MANAGE MENU ITEMS DIALOG
-
-    if (manageMenuOpen) {
-        AlertDialog(
-            onDismissRequest = {
-                manageMenuOpen = false
-            },
-            title = {
-                Text("Manage Menu Items")
-            },
-            text = {
-                if (menuItems.isEmpty()) {
-                    Text("Abhi koi menu item add nahi hai.")
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 400.dp)
-                    ) {
-                        items(menuItems.toList()) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        item.name,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text("₹${item.price}")
-                                }
-
-                                TextButton(
-                                    onClick = {
-                                        menuItems.remove(item)
-                                        saveMenu()
-
-                                        if (selectedItem == item) {
-                                            selectedItem = null
-                                            resultText = "Item deleted."
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        "Delete",
-                                        color = Color.Red
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        manageMenuOpen = false
-                    }
-                ) {
-                    Text("Close")
-                }
-            }
-        )
-    }
+private fun Assistant(speak:((String)->Unit)->Unit,read:(android.net.Uri)->String,pdf:(android.net.Uri,String,List<String>)->String){
+ val ctx=androidx.compose.ui.platform.LocalContext.current
+ val pref=remember{ctx.getSharedPreferences("hotel_menu_data",0)}
+ val hotels=remember{mutableStateListOf<String>().apply{try{val a=JSONArray(pref.getString("hotels",null)?: """["Hotel Aries Pushkar","Hotel Mayur Palace Pushkar"]""");for(i in 0 until a.length())add(a.getString(i))}catch(e:Exception){add("Hotel Aries Pushkar")}}}
+ var hotel by remember{mutableStateOf(pref.getString("selected_hotel","Hotel Aries Pushkar")?:"Hotel Aries Pushkar")}
+ fun load(h:String):List<Dish>{val l=mutableListOf<Dish>();try{val a=JSONArray(pref.getString("menu_"+h,"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);l.add(Dish(o.optString("name"),o.optString("price"),o.optString("category","Uncategorized")))}}catch(e:Exception){};return l}
+ val dishes=remember{mutableStateListOf<Dish>().apply{addAll(load(hotel))}}
+ val cats=remember{mutableStateListOf<String>().apply{try{val a=JSONArray(pref.getString("cats_"+hotel,null)?: """["Breakfast","Main Course","Snacks","Beverages","Desserts","Uncategorized"]""");for(i in 0 until a.length())add(a.getString(i))}catch(e:Exception){add("Uncategorized")}}}
+ val changes=remember{mutableStateListOf<Change>().apply{try{val a=JSONArray(pref.getString("history_"+hotel,"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);add(Change(o.optString("name"),o.optString("old"),o.optString("new"),o.optString("date")))}}catch(e:Exception){}}}
+ fun save(){val a=JSONArray();dishes.forEach{a.put(JSONObject().put("name",it.name).put("price",it.price).put("category",it.category))};pref.edit().putString("menu_"+hotel,a.toString()).apply()}
+ fun saveCats(){val a=JSONArray();cats.forEach{a.put(it)};pref.edit().putString("cats_"+hotel,a.toString()).apply()}
+ fun saveHistory(){val a=JSONArray();changes.forEach{a.put(JSONObject().put("name",it.name).put("old",it.old).put("new",it.new).put("date",it.date))};pref.edit().putString("history_"+hotel,a.toString()).apply()}
+ var page by remember{mutableStateOf("Home / Dashboard")}
+ var drawer by remember{mutableStateOf(false)}
+ var query by remember{mutableStateOf("")}
+ var output by remember{mutableStateOf("Namaste! Dish ka naam boliye.")}
+ var found by remember{mutableStateOf<Dish?>(null)}
+ var dialog by remember{mutableStateOf("")}
+ var edit by remember{mutableStateOf<Dish?>(null)}
+ var n by remember{mutableStateOf("")};var p by remember{mutableStateOf("")};var c by remember{mutableStateOf("Uncategorized")}
+ var newCat by remember{mutableStateOf("")};var newHotel by remember{mutableStateOf("")};var rename by remember{mutableStateOf(hotel)}
+ var notice by remember{mutableStateOf("")}
+ fun search(s:String){query=s;found=dishes.firstOrNull{it.name.contains(s.trim(),true)||s.trim().contains(it.name,true)};output=if(found!=null)found!!.name+" ka price ₹"+found!!.price+" hai." else "Menu mein '"+s+"' nahi mila."}
+ fun switch(h:String){hotel=h;pref.edit().putString("selected_hotel",h).apply();dishes.clear();dishes.addAll(load(h));cats.clear();try{val a=JSONArray(pref.getString("cats_"+h,null)?: """["Breakfast","Main Course","Snacks","Beverages","Desserts","Uncategorized"]""");for(i in 0 until a.length())cats.add(a.getString(i))}catch(e:Exception){};changes.clear();try{val a=JSONArray(pref.getString("history_"+h,"[]")?:"[]");for(i in 0 until a.length()){val o=a.getJSONObject(i);changes.add(Change(o.optString("name"),o.optString("old"),o.optString("new"),o.optString("date")))}}catch(e:Exception){};found=null;page="Home / Dashboard";output="Selected: "+h}
+ val importDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){val txt=read(u);if(txt.startsWith("PDF_ERROR:"))notice=txt else{var count=0;txt.lines().forEach{line->val m=Regex("^(.{2,}?)\\s+(?:₹|Rs\\.?\\s*)?([0-9]{1,6})$").find(line.trim());if(m!=null){val nm=m.groupValues[1].trim();if(nm.isNotBlank()&&dishes.none{it.name.equals(nm,true)}){dishes.add(Dish(nm,m.groupValues[2],"Uncategorized"));count++}}};save();notice=count.toString()+" items imported. Please review."};dialog="import"}}
+ val exportDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){u->if(u!=null)output=pdf(u,hotel,dishes.map{it.category+" | "+it.name+" | Rs. "+it.price})}
+ val backupDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){u->if(u!=null)runCatching{val root=JSONObject().put("menu",JSONArray().also{a->dishes.forEach{a.put(JSONObject().put("name",it.name).put("price",it.price).put("category",it.category))}}).put("categories",JSONArray().also{a->cats.forEach{a.put(it)}});ctx.contentResolver.openOutputStream(u)?.use{it.write(root.toString(2).toByteArray())};output="Backup saved"}.onFailure{output="Backup error: "+it.message}}
+ val restoreDoc=androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{val root=JSONObject(ctx.contentResolver.openInputStream(u)!!.bufferedReader().readText());dishes.clear();val a=root.getJSONArray("menu");for(i in 0 until a.length()){val o=a.getJSONObject(i);dishes.add(Dish(o.getString("name"),o.getString("price"),o.optString("category","Uncategorized")))};cats.clear();val b=root.optJSONArray("categories")?:JSONArray();for(i in 0 until b.length())cats.add(b.getString(i));save();saveCats();output="Backup restored"}.onFailure{output="Restore error: "+it.message}}
+ ModalNavigationDrawer(drawerState=rememberDrawerState(if(drawer)DrawerValue.Open else DrawerValue.Closed),drawerContent={ModalDrawerSheet(containerColor=ivory){Text("Hotel Aries Menu Assistant",Modifier.padding(20.dp),fontWeight=FontWeight.Bold,color=green);listOf("Manage Menu Items","Manage Categories","Import PDF","Export Menu PDF","Rate History","Backup & Restore","Home / Dashboard","Switch Hotel").forEach{label->NavigationDrawerItem(label={Text(label)},selected=page==label,onClick={drawer=false;page=label;if(label=="Import PDF")importDoc.launch(arrayOf("application/pdf"));if(label=="Export Menu PDF")exportDoc.launch(hotel+"-Menu.pdf")})}}}){
+ Scaffold(containerColor=ivory,topBar={TopAppBar(title={Column{Text("Hotel Aries Menu Assistant",fontWeight=FontWeight.Bold,color=green,fontSize=18.sp);Text(hotel,fontSize=12.sp,color=green)}},navigationIcon={IconButton(onClick={drawer=true}){Icon(Icons.Default.Menu,"Menu",tint=green)}},colors=TopAppBarDefaults.topAppBarColors(containerColor=ivory))}){pad->
+ when(page){
+ "Home / Dashboard"->Column(Modifier.fillMaxSize().padding(pad).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally){Text("MENU PRICE",color=green,fontWeight=FontWeight.Bold);Text(found?.let{"₹"+it.price}?:"₹ --",fontSize=50.sp,fontWeight=FontWeight.ExtraBold,color=green);Card(Modifier.fillMaxWidth().height(120.dp)){Row(Modifier.fillMaxSize().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Text("🍛",fontSize=48.sp);Spacer(Modifier.width(16.dp));Column{Text(found?.name?:"Dish Name",fontWeight=FontWeight.Bold,fontSize=20.sp,color=green);Text(found?.category?:"Dish yahan dikhegi")}}};Spacer(Modifier.height(14.dp));Text(output,color=green);Button(onClick={speak{search(it)}},modifier=Modifier.size(106.dp),shape=CircleShape,colors=ButtonDefaults.buttonColors(containerColor=green)){Text("🎙",fontSize=44.sp)};Text("Tap microphone and speak",color=green);OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),label={Text("Type dish name")});Button(onClick={search(query)},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=green)){Text("Search Price")}}
+ "Manage Menu Items"->Column(Modifier.fillMaxSize().padding(pad).padding(12.dp)){Button(onClick={edit=null;n="";p="";c=cats.firstOrNull()?:"Uncategorized";dialog="dish"},colors=ButtonDefaults.buttonColors(containerColor=green)){Text("Add Menu Item")};LazyColumn{items(dishes.toList()){d->Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(d.name,fontWeight=FontWeight.Bold,color=green);Text(d.category+" • ₹"+d.price)};TextButton(onClick={edit=d;n=d.name;p=d.price;c=d.category;dialog="dish"}){Text("Edit")};TextButton(onClick={dishes.remove(d);save()}){Text("Delete",color=Color.Red)}}}}}
+ "Manage Categories"->Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(newCat,{newCat=it},modifier=Modifier.weight(1f),label={Text("Category name")});Button(onClick={if(newCat.isNotBlank()&&!cats.contains(newCat.trim())){cats.add(newCat.trim());saveCats()};newCat=""}){Text("Add")}};cats.forEach{cat->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(cat,Modifier.weight(1f));TextButton(onClick={if(dishes.none{it.category==cat}){cats.remove(cat);saveCats()}else output="Category in use; edit its items first."}){Text("Delete")}}}}
+ "Rate History"->LazyColumn(Modifier.fillMaxSize().padding(pad).padding(12.dp)){items(changes.reversed()){h->Text(h.name+"  ₹"+h.old+" → ₹"+h.new+"\n"+h.date,Modifier.padding(10.dp),color=green)}}
+ "Backup & Restore"->Column(Modifier.fillMaxSize().padding(pad).padding(18.dp)){Button(onClick={backupDoc.launch(hotel+"-backup.json")},modifier=Modifier.fillMaxWidth()){Text("Create Backup")};OutlinedButton(onClick={restoreDoc.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()){Text("Restore Backup")}}
+ "Switch Hotel"->Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)){hotels.forEach{h->OutlinedButton(onClick={switch(h)},modifier=Modifier.fillMaxWidth()){Text(h)}};Button(onClick={newHotel="";dialog="addHotel"},modifier=Modifier.fillMaxWidth()){Text("Add Hotel")};OutlinedButton(onClick={rename=hotel;dialog="rename"},modifier=Modifier.fillMaxWidth()){Text("Edit Hotel Name")}}
+ "Import PDF"->Column(Modifier.padding(pad).padding(16.dp)){Button(onClick={importDoc.launch(arrayOf("application/pdf"))}){Text("Choose PDF")};Text(notice)}
+ "Export Menu PDF"->Column(Modifier.padding(pad).padding(16.dp)){Button(onClick={exportDoc.launch(hotel+"-Menu.pdf")}){Text("Export PDF")}}
+ }
+ }}
+ }
+ if(dialog=="dish")AlertDialog(onDismissRequest={dialog=""},title={Text(if(edit==null)"Add Menu Item" else "Edit Menu Item")},text={Column{OutlinedTextField(n,{n=it},label={Text("Item name")});OutlinedTextField(p,{p=it},label={Text("Price")});var expanded by remember{mutableStateOf(false)};ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=it}){OutlinedTextField(c,{c=it},readOnly=true,label={Text("Category")},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){cats.forEach{cat->DropdownMenuItem(text={Text(cat)},onClick={c=cat;expanded=false})}}}}},confirmButton={TextButton(onClick={val old=edit;val priceOk=p.trim().matches(Regex("[0-9]+"));if(n.isNotBlank()&&priceOk){if(old==null)dishes.add(Dish(n.trim(),p.trim(),c))else{val i=dishes.indexOf(old);if(i>=0)dishes[i]=Dish(n.trim(),p.trim(),c);if(old.price!=p.trim()){changes.add(Change(n.trim(),old.price,p.trim(),SimpleDateFormat("dd MMM yyyy HH:mm",Locale.getDefault()).format(Date()));saveHistory()}};save();dialog=""}else output="Enter item name and valid whole-number price."}){Text("Save")}},dismissButton={TextButton(onClick={dialog=""}){Text("Cancel")}})
+ if(dialog=="addHotel")AlertDialog(onDismissRequest={dialog=""},title={Text("Add Hotel")},text={OutlinedTextField(newHotel,{newHotel=it},label={Text("Hotel name")})},confirmButton={TextButton(onClick={val h=newHotel.trim();if(h.isNotBlank()&&!hotels.contains(h)){hotels.add(h);val a=JSONArray();hotels.forEach{a.put(it)};pref.edit().putString("hotels",a.toString()).apply();switch(h)};dialog=""}){Text("Save")}})
+ if(dialog=="rename")AlertDialog(onDismissRequest={dialog=""},title={Text("Edit Hotel Name")},text={OutlinedTextField(rename,{rename=it})},confirmButton={TextButton(onClick={val h=rename.trim();if(h.isNotBlank()&&h!=hotel&&!hotels.contains(h)){val idx=hotels.indexOf(hotel);if(idx>=0)hotels[idx]=h;pref.edit().putString("menu_"+h,pref.getString("menu_"+hotel,"[]")).putString("cats_"+h,pref.getString("cats_"+hotel,null)).putString("history_"+h,pref.getString("history_"+hotel,"[]")).remove("menu_"+hotel).remove("cats_"+hotel).remove("history_"+hotel).apply();val a=JSONArray();hotels.forEach{a.put(it)};pref.edit().putString("hotels",a.toString()).apply();switch(h)};dialog=""}){Text("Save")}})
+ if(dialog=="import")AlertDialog(onDismissRequest={dialog=""},title={Text("PDF Import")},text={Text(notice)},confirmButton={TextButton(onClick={dialog="";page="Manage Menu Items"}){Text("Review Items")}})
 }
-     
