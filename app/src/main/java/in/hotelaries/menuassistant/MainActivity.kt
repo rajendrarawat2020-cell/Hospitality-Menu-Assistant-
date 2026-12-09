@@ -57,7 +57,6 @@ private fun DishPhoto(uri:String?,modifier:Modifier=Modifier){
  val ctx=androidx.compose.ui.platform.LocalContext.current
  val bitmap=remember(uri){if(uri.isNullOrBlank())null else runCatching{ctx.contentResolver.openInputStream(Uri.parse(uri))?.use{BitmapFactory.decodeStream(it)?.asImageBitmap()}}.getOrNull()}
  if(bitmap!=null) Image(bitmap=bitmap,contentDescription="Dish photo",modifier=modifier,contentScale=ContentScale.Crop)
- else Box(modifier.background(Color(0xFFE7E2D5)),contentAlignment=Alignment.Center){Text("🍽️",fontSize=25.sp)}
 }
 
 private val green=Color(0xFF174D38)
